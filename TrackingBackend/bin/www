@@ -1,0 +1,165 @@
+#!/usr/bin/env node
+
+/**
+ * Module dependencies.
+ */
+
+var app = require('../app');
+var debug = require('debug')('test-backend:server');
+var http = require('http');
+var socketIo = require('socket.io'); // ADD THIS
+
+/**
+ * Get port from environment and store in Express.
+ */
+
+var port = normalizePort('5000');
+app.set('port', port);
+
+/**
+ * Create HTTP server.
+ */
+
+var server = http.createServer(app);
+
+/**
+ * Create Socket.IO server - ADD THIS WHOLE BLOCK
+ */
+
+const io = socketIo(server, {
+  cors: {
+    origin: "*",
+    methods: ["GET", "POST"]
+  }
+});
+
+// Make io available in routes
+app.set('io', io);
+
+// Track connected users
+const connectedUsers = new Map();
+
+// WebSocket connection handler
+io.on('connection', (socket) => {
+  console.log('📱 Client connected:', socket.id);
+
+  socket.on('user-tracking', (userId, userName) => {
+    console.log(`📍 User ${userName} (${userId}) started tracking`);
+    socket.userId = userId;
+    socket.userName = userName;
+    connectedUsers.set(userId, { socketId: socket.id, userName });
+  });
+
+  socket.on('user-stopped-tracking', (data) => {
+    console.log(`⏹ User ${data.name} manually stopped tracking`);
+    io.emit('user-offline', {
+      userId: data.userId,
+      name: data.name,
+      timestamp: data.timestamp
+    });
+    connectedUsers.delete(data.userId);
+  });
+
+  socket.on('disconnect', () => {
+    console.log('❌ Client disconnected:', socket.id);
+    
+    let disconnectedUserId = null;
+    let disconnectedUserName = 'User';
+    
+    if (socket.userId) {
+      disconnectedUserId = socket.userId;
+      disconnectedUserName = socket.userName || 'User';
+      connectedUsers.delete(socket.userId);
+    } else {
+      connectedUsers.forEach((value, userId) => {
+        if (value.socketId === socket.id) {
+          disconnectedUserId = userId;
+          disconnectedUserName = value.userName || 'User';
+          connectedUsers.delete(userId);
+        }
+      });
+    }
+    
+    if (disconnectedUserId) {
+      console.log(`⚡ User ${disconnectedUserName} went offline`);
+      io.emit('user-offline', { 
+        userId: disconnectedUserId,
+        name: disconnectedUserName,
+        timestamp: new Date().toISOString()
+      });
+    }
+  });
+});
+
+/**
+ * Listen on provided port, on all network interfaces.
+ */
+
+server.listen(port);
+server.on('error', onError);
+server.on('listening', onListening);
+
+/**
+ * Normalize a port into a number, string, or false.
+ */
+
+function normalizePort(val) {
+  var port = parseInt(val, 10);
+
+  if (isNaN(port)) {
+    // named pipe
+    return val;
+  }
+
+  if (port >= 0) {
+    // port number
+    return port;
+  }
+
+  return false;
+}
+
+/**
+ * Event listener for HTTP server "error" event.
+ */
+
+function onError(error) {
+  if (error.syscall !== 'listen') {
+    throw error;
+  }
+
+  var bind = typeof port === 'string'
+    ? 'Pipe ' + port
+    : 'Port ' + port;
+
+  // handle specific listen errors with friendly messages
+  switch (error.code) {
+    case 'EACCES':
+      console.error(bind + ' requires elevated privileges');
+      process.exit(1);
+      break;
+    case 'EADDRINUSE':
+      console.error(bind + ' is already in use');
+      process.exit(1);
+      break;
+    default:
+      throw error;
+  }
+}
+
+/**
+ * Event listener for HTTP server "listening" event.
+ */
+
+function onListening() {
+  var addr = server.address();
+  var bind = typeof addr === 'string'
+    ? 'pipe ' + addr
+    : 'port ' + addr.port;
+  debug('Listening on ' + bind);
+  
+  // ADD THIS CONSOLE LOG
+  console.log('\n🚀 Server running on:');
+  console.log(`   http://localhost:${port}`);
+  console.log(`   📡 WebSocket: ws://localhost:${port}\n`);
+}
